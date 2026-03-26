@@ -1,0 +1,707 @@
+#include "bandwidth.h"
+
+
+
+BenchResult measureBandwidth_old(const vector<void*>& stream) {
+    if (stream.empty()) return {0, 0, 0, 0, 0};
+
+    int max_hardware_threads = omp_get_max_threads();
+    vector<int> thread_counts;
+
+    if (g_config.test_all_cores) {
+        int core_stride = 1;
+        int last_val = 1;
+        // for (int t = 1; t < core_stride && t <= max_hardware_threads; t *= 2) {
+        //     thread_counts.push_back(t);
+        //     last_val = t;
+        // }
+
+        // int start_val = core_stride;
+        int start_val = 4;
+        if (max_hardware_threads >= start_val) {
+            for (int t = start_val; t <= max_hardware_threads; t += core_stride) {
+            // for (int t = start_val; t <= 12; t += core_stride) {
+                thread_counts.push_back(t);
+                last_val = t;
+            }
+        }
+
+        // if (last_val != max_hardware_threads) {
+        //     thread_counts.push_back(max_hardware_threads);
+        // }
+
+    } else {
+        // 기본 모드: 최대 스레드 1회 실행
+        thread_counts.push_back(max_hardware_threads);
+        cout << "  [Info] Measuring using " << max_hardware_threads << " threads (chunk: " << g_config.chunk_size << ")." << endl;
+    }
+
+    BenchResult best_res = {0, 0, 0, 0, 0};
+    int best_core = 0;
+    double best_dev = 0;
+
+    if (g_config.verbose_output) {
+        cout << "#cores\tAvgGBs\tUsage%\tAvgLat\tDeviate\tMaxGBs\tMinGBs\tMax%" << endl;
+    }
+
+    for (int t : thread_counts) {
+        // Set thread count for this iteration
+        omp_set_num_threads(t);
+
+        size_t stream_size = stream.size();
+
+        long long valid_elements = 0;
+        #pragma omp parallel for reduction(+:valid_elements)
+        for (size_t i = 0; i < stream.size(); i++) {
+            if (stream[i] != nullptr) valid_elements++;
+        }
+
+
+        int iterations = 5;
+        double total_time = 0;
+        uint64_t total_cycles = 0;
+        uint64_t min_cycles = -1;
+        uint64_t max_cycles = 0;
+        vector<uint64_t> start_cycles(t);
+        vector<uint64_t> end_cycles(t);
+
+
+        double total_times = 0;
+        double min_time = -1;
+        double max_time = 0;
+        vector<double> start_times(t);
+        vector<double> end_times(t);
+
+        for (int i = 0; i < iterations; i++) {
+
+            // Cache Flush
+            #pragma omp parallel for schedule(static, g_config.chunk_size)
+            for (size_t si = 0; si < stream.size(); si++) {
+                if (stream[si]) _mm_clflush(stream[si]);
+            }
+            _mm_mfence();
+
+
+            #pragma omp parallel
+            {
+                int tid = omp_get_thread_num();
+                int nthreads = omp_get_num_threads();
+
+                pthread_t native_thread = pthread_self();
+                cpu_set_t cpuset;
+                CPU_ZERO(&cpuset);
+                int target_core = g_config.NUMA_node + g_config.NUMA_stride * tid;
+                CPU_SET(target_core, &cpuset);
+                if (pthread_setaffinity_np(native_thread, sizeof(cpu_set_t), &cpuset) != 0) {
+                    cerr << "[WARN] Failed to set affinity for thread " << tid << " to core " << target_core << endl;
+                }
+
+                #pragma omp barrier
+
+                start_cycles[tid] = __rdtsc();
+
+                for (size_t si = tid; si < stream_size; si += nthreads) {
+                    *(volatile uint64_t*)stream[si];
+                }
+
+                // #pragma omp for schedule(static, g_config.chunk_size)
+                // // #pragma omp for
+                // for (size_t i = 0; i < stream_size; i++) {
+                //     *(volatile uint64_t*)stream[i];
+                // }
+
+                _mm_lfence();
+
+                end_cycles[tid] = __rdtsc();
+                // end_times[tid] = omp_get_wtime();
+            }
+
+
+
+            uint64_t min_start_cycle = *std::min_element(start_cycles.begin(), start_cycles.end());
+            uint64_t max_end_cycle = *std::max_element(end_cycles.begin(), end_cycles.end());
+
+            uint64_t current_cycles = max_end_cycle - min_start_cycle;
+
+
+            total_cycles += current_cycles;
+            if (current_cycles > max_cycles) max_cycles = current_cycles;
+            if (current_cycles < min_cycles) min_cycles = current_cycles;
+
+
+            // double min_start_time = *std::min_element(start_times.begin(), start_times.end());
+            // double max_end_time = *std::max_element(end_times.begin(), end_times.end());
+            // double current_times = max_end_time - min_start_time;
+
+            // total_times += current_times;
+            // if (current_times > max_time) max_time = current_times;
+            // if (current_times < min_time) min_time = current_times;
+
+        }
+
+        double avg_time = total_times / iterations;
+
+        double avg_cycles = (double)total_cycles / iterations;
+        double avg_nsec = avg_cycles *  g_config.cpu_period;
+        double avg_sec = avg_nsec / 1e9;
+
+
+
+        BenchResult current_res;
+        // current_res.elapsed_sec = avg_time;
+        current_res.elapsed_sec = avg_nsec / 1e9;
+        current_res.valid_count = valid_elements;
+        current_res.bw_gbs = 0;
+        current_res.usage = 0;
+        current_res.latency_ns = 0;
+
+        if (current_res.elapsed_sec > 0 && valid_elements > 0) {
+            double total_bytes = (double)valid_elements * 64.0;
+
+            current_res.bw_gbs = total_bytes / avg_nsec;
+            current_res.latency_ns = avg_nsec / valid_elements;
+
+            // current_res.bw_gbs = (total_bytes / 1e9) / current_res.elapsed_sec;
+            // current_res.latency_ns = (current_res.elapsed_sec * 1e9) / valid_elements;
+
+            current_res.usage = current_res.bw_gbs/g_config.DRAM_BW*100;
+        }
+
+        if (g_config.verbose_output) {
+            cout << t << "\t"
+                 << fixed << setprecision(3) << current_res.bw_gbs
+                 << fixed << setprecision(3) << "\t" << current_res.usage
+                 << "\t" << current_res.latency_ns
+                 << fixed << setprecision(3) << "\t" << (max_cycles - min_cycles)/avg_cycles
+                 << "\t" << (double)valid_elements * 64.0 / (min_cycles *  g_config.cpu_period)
+                 << "\t" << (double)valid_elements * 64.0 / (max_cycles *  g_config.cpu_period)
+                 << "\t" << (double)valid_elements * 64.0 / (min_cycles *  g_config.cpu_period) / g_config.DRAM_BW * 100
+                 << endl;
+        }
+
+        // Best Result Update (Maximize Throughput)
+        if (current_res.bw_gbs > best_res.bw_gbs) {
+            best_res = current_res;
+            best_core = t;
+            best_dev = (max_cycles - min_cycles)/avg_cycles;
+        }
+    }
+    cout << " - best core: " << best_core << "\t with deviation " << best_dev << endl;
+
+    return best_res;
+}
+
+BenchResult measureBandwidth_modified(const vector<uint64_t>& stream, const vector<uint64_t>& pattern) {
+    if (stream.empty()) return {0, 0, 0, 0, 0};
+    int max_hardware_threads = omp_get_max_threads();
+    vector<int> thread_counts;
+
+    if (g_config.test_all_cores) {
+        int core_stride = 1;
+        int last_val = 1;
+        // for (int t = 1; t < core_stride && t <= max_hardware_threads; t *= 2) {
+        //     thread_counts.push_back(t);
+        //     last_val = t;
+        // }
+
+        // int start_val = core_stride;
+        int start_val = 3;
+        if (max_hardware_threads >= start_val) {
+            for (int t = start_val; t <= max_hardware_threads; t += core_stride) {
+            // for (int t = start_val; t <= 12; t += core_stride) {
+                thread_counts.push_back(t);
+                last_val = t;
+            }
+        }
+
+        // if (last_val != max_hardware_threads) {
+        //     thread_counts.push_back(max_hardware_threads);
+        // }
+
+    } else {
+        // 기본 모드: 최대 스레드 1회 실행
+        thread_counts.push_back(max_hardware_threads);
+        cout << "  [Info] Measuring using " << max_hardware_threads << " threads (chunk: " << g_config.chunk_size << ")." << endl;
+    }
+
+    BenchResult best_res = {0, 0, 0, 0, 0};
+    int best_core = 0;
+    double best_dev = 0;
+
+    size_t stream_size = stream.size();
+    size_t pattern_size = pattern.size();  // power of 2
+    size_t pattern_mask = pattern_size - 1;
+    int pattern_bits = __builtin_ctzll(pattern_size);
+    size_t total_elements = stream_size * pattern_size;
+
+    if (g_config.verbose_output) {
+        cout << "#cores\tAvgGBs\tUsage%\tAvgLat\tDeviate\tMaxGBs\tMinGBs\tMax%" << endl;
+    }
+
+    for (int t : thread_counts) {
+        // Set thread count for this iteration
+        omp_set_num_threads(t);
+
+        int iterations = 5;
+        // int iterations = 10;
+        double total_time = 0;
+        uint64_t total_cycles = 0;
+        uint64_t min_cycles = -1;
+        uint64_t max_cycles = 0;
+        double total_times = 0;
+        double min_time = -1;
+        double max_time = 0;
+        vector<uint64_t> start_cycles(t);
+        vector<uint64_t> end_cycles(t);
+
+        vector<double> start_times(t);
+        vector<double> end_times(t);
+
+
+        for (int i = 0; i < iterations; i++) {
+             // Cache Flush
+            #pragma omp parallel for schedule(static, g_config.chunk_size)
+            for (size_t si = 0; si < stream_size; si++) {
+                for (size_t sj = 0; sj < pattern_size; sj++) {
+                    void* target_addr = (void*)(stream[si] ^ pattern[sj]);
+                    if (target_addr != nullptr) {
+                        _mm_clflush((void*)target_addr);
+                    }
+                }
+            }
+            _mm_mfence();
+
+            // save pattern in cache
+            #pragma omp parallel
+            {
+                size_t local_dummy = 0;
+                for (size_t pi = 0; pi < pattern_size; pi++) {
+                    local_dummy += pattern[pi];
+                }
+                if (local_dummy == 0xdeadbeef) cout << "deadbeef" << endl;
+            }
+
+            _mm_mfence();
+
+            #pragma omp parallel
+            {
+                int tid = omp_get_thread_num();
+                int nthreads = omp_get_num_threads();
+
+                pthread_t native_thread = pthread_self();
+                cpu_set_t cpuset;
+                CPU_ZERO(&cpuset);
+                int target_core = g_config.NUMA_node + g_config.NUMA_stride * tid;
+                CPU_SET(target_core, &cpuset);
+                if (pthread_setaffinity_np(native_thread, sizeof(cpu_set_t), &cpuset) != 0) {
+                    cerr << "[WARN] Failed to set affinity for thread " << tid << " to core " << target_core << endl;
+                }
+
+                #pragma omp barrier
+
+                start_cycles[tid] = __rdtsc();
+
+                for (size_t si = tid; si < total_elements; si+=nthreads) {
+                    size_t stream_idx = si >> pattern_bits;
+                    size_t pattern_idx = si & pattern_mask;
+                    *(volatile uint64_t*)(stream[stream_idx] ^ pattern[pattern_idx]);
+                }
+
+
+                // /* In DDR4 Cascade Lake, this is more better than upper */
+                // #pragma omp for collapse(2) schedule(static, g_config.chunk_size)
+                // for (size_t i = 0; i < stream_size; i++) {
+                //     for (size_t j = 0; j < pattern_size; j++) {
+                //         *(volatile uint64_t*)(stream[i] ^ pattern[j]);
+                //     }
+                // }
+
+                _mm_lfence();
+
+                end_cycles[tid] = __rdtsc();
+                // end_times[tid] = omp_get_wtime();
+
+            }
+
+
+
+            _mm_lfence();
+            // double end_time = omp_get_wtime();
+            // uint64_t end_cycle = __rdtsc();
+
+            // total_time += (end_time - start_time);
+            // uint64_t current_cycles = end_cycle - start_cycle;
+
+            uint64_t min_start_cycle = *std::min_element(start_cycles.begin(), start_cycles.end());
+            uint64_t max_end_cycle = *std::max_element(end_cycles.begin(), end_cycles.end());
+            uint64_t current_cycles = max_end_cycle - min_start_cycle;
+
+
+            total_cycles += current_cycles;
+            if (current_cycles > max_cycles) max_cycles = current_cycles;
+            if (current_cycles < min_cycles) min_cycles = current_cycles;
+
+
+            double min_start_time = *std::min_element(start_times.begin(), start_times.end());
+            double max_end_time = *std::max_element(end_times.begin(), end_times.end());
+            double current_times = max_end_time - min_start_time;
+
+            total_times += current_times;
+            if (current_times > max_time) max_time = current_times;
+            if (current_times < min_time) min_time = current_times;
+        }
+        double avg_time = total_times / iterations;
+
+        double avg_cycles = (double)total_cycles / iterations;
+        double avg_nsec = avg_cycles *  g_config.cpu_period;
+        double avg_sec = avg_nsec / 1e9;
+
+        BenchResult current_res;
+
+        current_res.elapsed_sec = avg_nsec / 1e9;    ////////////////
+
+        // current_res.elapsed_sec = avg_time;
+
+        current_res.valid_count = total_elements;
+        current_res.bw_gbs = 0;
+        current_res.usage = 0;
+        current_res.latency_ns = 0;
+
+        if (current_res.elapsed_sec > 0 && total_elements > 0) {
+            double total_bytes = (double)total_elements * 64.0;
+
+
+            // current_res.bw_gbs = (total_bytes / 1e9) / current_res.elapsed_sec;
+            // current_res.latency_ns = (current_res.elapsed_sec * 1e9) / total_elements;
+
+            current_res.latency_ns = avg_nsec / total_elements;
+            current_res.bw_gbs = total_bytes  / avg_nsec;
+            current_res.usage = current_res.bw_gbs/g_config.DRAM_BW*100;
+
+        }
+
+        if (g_config.verbose_output) {
+            cout << t << "\t"
+                 << fixed << setprecision(3) << current_res.bw_gbs
+                 << fixed << setprecision(3) << "\t" << current_res.usage
+                 << "\t" << current_res.latency_ns
+                 << fixed << setprecision(3) << "\t" << (max_cycles - min_cycles)/avg_cycles
+                 << "\t" << (double)total_elements * 64.0 / (min_cycles *  g_config.cpu_period)
+                 << "\t" << (double)total_elements * 64.0 / (max_cycles *  g_config.cpu_period)
+                 << "\t" << (double)total_elements * 64.0 / (min_cycles *  g_config.cpu_period) / g_config.DRAM_BW * 100
+                 << endl;
+        }
+
+        if (current_res.bw_gbs > best_res.bw_gbs) {
+            best_res = current_res;
+            best_core = t;
+            best_dev = (max_cycles - min_cycles)/avg_cycles;
+        }
+    }
+    cout << " - best core: " << best_core << "\t with deviation " << best_dev << endl;
+
+    return best_res;
+}
+
+BenchResult measureBandwidth_all_seq(const vector<void*>& hugePagePtrs) {
+    // 시스템 가용 코어 수 확인 (초기 상태 기준)
+    int max_hardware_threads = omp_get_max_threads();
+    vector<int> thread_counts;
+
+    if (g_config.test_all_cores) {
+        int core_stride = 1;
+        int last_val = 1;
+        for (int t = 1; t < core_stride && t <= max_hardware_threads; t *= 2) {
+            thread_counts.push_back(t);
+            last_val = t;
+        }
+
+        int start_val = core_stride;
+        if (max_hardware_threads >= start_val) {
+            for (int t = start_val; t <= max_hardware_threads; t += core_stride) {
+                thread_counts.push_back(t);
+                last_val = t;
+            }
+        }
+
+        if (last_val != max_hardware_threads) {
+            thread_counts.push_back(max_hardware_threads);
+        }
+
+    } else {
+        // 기본 모드: 최대 스레드 1회 실행
+        thread_counts.push_back(max_hardware_threads);
+        cout << "  [Info] Measuring using " << max_hardware_threads << " threads (chunk: " << g_config.chunk_size << ")." << endl;
+    }
+
+    BenchResult best_res = {0, 0, 0, 0, 0};
+    int best_core = 0;
+    double best_dev = 0;
+
+    if (g_config.verbose_output) {
+        cout << "#cores\tAvgGBs\tUsage%\tAvgLat\tDeviate\tMaxGBs\tMinGBs" << endl;
+    }
+
+    for (int t : thread_counts) {
+        omp_set_num_threads(t);
+
+        int iterations = 5;
+        double total_time = 0;
+        uint64_t total_cycles = 0;
+        uint64_t min_cycles = -1;
+        uint64_t max_cycles = 0;
+
+        long long total_elements = hugePagePtrs.size() * HUGEPAGE_SIZE / 64;
+        uint64_t total = hugePagePtrs.size() * HUGEPAGE_SIZE;
+
+        for (size_t i = 0; i < hugePagePtrs.size(); i++) {
+            char* base = static_cast<char*> (hugePagePtrs[i]);
+            #pragma omp parallel for schedule(static, g_config.chunk_size)
+            for (size_t j = 0; j < HUGEPAGE_SIZE; j+=64) {
+                _mm_clflush((void*)(base+j));
+            }
+        }
+
+        _mm_mfence();
+
+        for (int iter = 0; iter < iterations; iter++) {
+            uint64_t start_cycle = __rdtsc();
+
+            #pragma omp parallel for schedule(static, g_config.chunk_size)
+            for (size_t si = 0; si < total; si+=64) {
+                *(volatile uint64_t*)((char*)hugePagePtrs[0]+si);
+            }
+
+            // #pragma omp parallel
+            // {
+            //     int tid = omp_get_thread_num();
+            //     int nthreads = omp_get_num_threads();
+            //     size_t stride = nthreads * 64;
+            //     size_t start = tid * 64;
+            //     char* base = (char*)hugePagePtrs[0];
+
+            //     for (size_t i = start; i < total; i+=stride) {
+            //         *(volatile uint64_t*)(base+i);
+            //     }
+            // }
+
+
+            uint64_t end_cycle = __rdtsc();
+
+            uint64_t current_cycles = end_cycle - start_cycle;
+            total_cycles += current_cycles;
+            if (current_cycles > max_cycles) max_cycles = current_cycles;
+            if (current_cycles < min_cycles) min_cycles = current_cycles;
+        }
+
+        double avg_time = total_time / iterations;
+
+        double avg_cycles = (double)total_cycles / iterations;
+        double avg_nsec = avg_cycles *  g_config.cpu_period;
+        double avg_sec = avg_nsec / 1e9;
+
+
+        BenchResult current_res;
+        current_res.elapsed_sec = avg_nsec / 1e9;
+        current_res.valid_count = total_elements;
+        current_res.bw_gbs = 0;
+        current_res.usage = 0;
+        current_res.latency_ns = 0;
+
+        if (current_res.elapsed_sec > 0 && total_elements > 0) {
+            double total_bytes = (double)total_elements * 64.0;
+            current_res.bw_gbs = (total_bytes / 1e9) / current_res.elapsed_sec;
+            current_res.usage = current_res.bw_gbs/g_config.DRAM_BW*100;
+            current_res.latency_ns = (current_res.elapsed_sec * 1e9) / total_elements;
+        }
+
+        if (g_config.verbose_output) {
+            cout << t << "\t"
+                 << fixed << setprecision(3) << current_res.bw_gbs
+                 << fixed << setprecision(2) << "\t" << current_res.usage
+                 << "\t" << current_res.latency_ns
+                 << fixed << setprecision(3) << "\t" << (max_cycles - min_cycles)/avg_cycles
+                 << "\t" << (double)total_elements * 64.0 / (min_cycles *  g_config.cpu_period)
+                 << "\t" << (double)total_elements * 64.0 / (max_cycles *  g_config.cpu_period)
+                 << endl;
+        }
+
+        // Best Result Update (Maximize Throughput)
+        if (current_res.bw_gbs > best_res.bw_gbs) {
+            best_res = current_res;
+            best_core = t;
+            best_dev = (max_cycles - min_cycles)/avg_cycles;
+        }
+    }
+    cout << " - best core: " << best_core << "\t with deviation " << best_dev << endl;
+
+    return best_res;
+}
+
+
+
+BenchResult measureBandwidth_wo_rk_seq(const vector<void*>& hugePagePtrs) {
+    // Strong assumption: only one rank mask, 1 bit, 다른 마스크와 겹치지 않음.
+
+
+    // 시스템 가용 코어 수 확인 (초기 상태 기준)
+    int max_hardware_threads = omp_get_max_threads();
+    vector<int> thread_counts;
+
+    if (g_config.test_all_cores) {
+        int core_stride = 1;
+        int last_val = 1;
+        for (int t = 1; t < core_stride && t <= max_hardware_threads; t *= 2) {
+            thread_counts.push_back(t);
+            last_val = t;
+        }
+
+        int start_val = core_stride;
+        if (max_hardware_threads >= start_val) {
+            for (int t = start_val; t <= max_hardware_threads; t += core_stride) {
+                thread_counts.push_back(t);
+                last_val = t;
+            }
+        }
+
+        if (last_val != max_hardware_threads) {
+            thread_counts.push_back(max_hardware_threads);
+        }
+
+    } else {
+        // 기본 모드: 최대 스레드 1회 실행
+        thread_counts.push_back(max_hardware_threads);
+        cout << "  [Info] Measuring using " << max_hardware_threads << " threads (chunk: " << g_config.chunk_size << ")." << endl;
+    }
+
+    BenchResult best_res = {0, 0, 0, 0, 0};
+    int best_core = 0;
+
+    if (g_config.verbose_output) {
+        cout << "#cores\tAvgGBs\tUsage%\tAvgLat\tDeviate\tMaxGBs\tMinGBs" << endl;
+    }
+
+    for (int t : thread_counts) {
+        // Set thread count for this iteration
+
+        //////////////////////////////////////////////////////////////////////////
+        omp_set_num_threads(t);
+
+        int iterations = 5;
+        double total_time = 0;
+        uint64_t total_cycles = 0;
+        uint64_t min_cycles = -1;
+        uint64_t max_cycles = 0;
+
+        long long total_elements = hugePagePtrs.size() * HUGEPAGE_SIZE / 64 / g_config.num_rk;
+
+        auto rank_mask = g_config.rank_masks[0];
+
+        for (size_t i = 0; i < hugePagePtrs.size(); i++) {
+            char* base = static_cast<char*> (hugePagePtrs[i]);
+            #pragma omp parallel for schedule(static, g_config.chunk_size)
+            for (size_t j = 0; j < HUGEPAGE_SIZE; j+=64) {
+                _mm_clflush((void*)(base+j));
+            }
+        }
+
+        _mm_mfence();
+
+        for (int i = 0; i < iterations; i++) {
+            uint64_t start_cycle = __rdtsc();
+
+            // // 논리적으로는 이렇게 함
+            // for (size_t i = 0; i < hugePagePtrs.size(); i++) {
+            //     char* base = static_cast<char*> (hugePagePtrs[i]);
+            //     for (size_t j = 0; j < HUGEPAGE_SIZE; j += (rank_mask << 1)) {
+            //         #pragma omp parallel for schedule(static, g_config.chunk_size)
+            //         for (size_t k = 0; k < rank_mask; k += 64) {
+            //             *(volatile uint64_t*)(base + j + k);
+            //         }
+            //     }
+            // }
+
+            //최적화 1
+            #pragma omp parallel
+            {
+                for (size_t i = 0; i < hugePagePtrs.size(); i++) {
+                    char* base = static_cast<char*> (hugePagePtrs[i]);
+                    #pragma omp for collapse(2) schedule(static, g_config.chunk_size)
+                    for (size_t j = 0; j < HUGEPAGE_SIZE; j += (rank_mask << 1)) {
+                        for (size_t k = 0; k < rank_mask; k += 64) {
+                            *(volatile uint64_t*)(base + j + k);
+                        }
+                    }
+
+                }
+            }
+
+            // //최적화 2. 결과는 1과 큰 차이는 없는데 코어수가 작을때 더 빠름. omp for collapse(2) 때문으로 추정.
+            // #pragma omp parallel
+            // {
+            //     int tid = omp_get_thread_num();
+            //     int nthreads = omp_get_num_threads();
+
+            //     for (size_t i = 0; i < hugePagePtrs.size(); i++) {
+            //         char* base = static_cast<char*> (hugePagePtrs[i]);
+            //         for (size_t j = 0; j < HUGEPAGE_SIZE; j += (rank_mask << 1)) {
+            //             volatile uint64_t* chunk_base = (volatile uint64_t*)(base + j);
+            //             for (size_t k = tid * 64; k < rank_mask; k += (nthreads * 64)) {
+            //                 *(volatile uint64_t*)((char*)chunk_base + k);
+            //             }
+            //         }
+            //     }
+            // }
+
+
+            uint64_t end_cycle = __rdtsc();
+
+            uint64_t current_cycles = end_cycle - start_cycle;
+            total_cycles += current_cycles;
+            if (current_cycles > max_cycles) max_cycles = current_cycles;
+            if (current_cycles < min_cycles) min_cycles = current_cycles;
+        }
+        double avg_time = total_time / iterations;
+
+        double avg_cycles = (double)total_cycles / iterations;
+        double avg_nsec = avg_cycles *  g_config.cpu_period;
+        double avg_sec = avg_nsec / 1e9;
+
+
+
+
+        BenchResult current_res;
+        current_res.elapsed_sec = avg_nsec / 1e9;
+        current_res.valid_count = total_elements;
+        current_res.bw_gbs = 0;
+        current_res.usage = 0;
+        current_res.latency_ns = 0;
+
+        if (current_res.elapsed_sec > 0 && total_elements > 0) {
+            double total_bytes = (double)total_elements * 64.0;
+            current_res.bw_gbs = (total_bytes / 1e9) / current_res.elapsed_sec;
+            current_res.usage = current_res.bw_gbs/g_config.DRAM_BW*100;
+            current_res.latency_ns = (current_res.elapsed_sec * 1e9) / total_elements;
+        }
+
+        if (g_config.verbose_output) {
+            cout << t << "\t"
+                 << fixed << setprecision(3) << current_res.bw_gbs
+                 << fixed << setprecision(2) << "\t" << current_res.usage
+                 << "\t" << current_res.latency_ns
+                 << fixed << setprecision(3) << "\t" << (max_cycles - min_cycles)/avg_cycles
+                 << "\t" << (double)total_elements * 64.0 / (min_cycles *  g_config.cpu_period)
+                 << "\t" << (double)total_elements * 64.0 / (max_cycles *  g_config.cpu_period)
+                 << endl;
+        }
+
+        // Best Result Update (Maximize Throughput)
+        if (current_res.bw_gbs > best_res.bw_gbs) {
+            best_res = current_res;
+            best_core = t;
+        }
+    }
+    cout << " - best core: " << best_core << endl;
+
+    return best_res;
+}
