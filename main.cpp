@@ -84,7 +84,7 @@ int main(int argc, char* argv[])
         "BW_SB", "BW_SB_RM", "BW_DG", "BW_DG_4", "BW_DOUBLE_BANK", "BW_HALF_BANK", "BW_HALF_BANK_WO_RK", "BW_HALF_BANK_RM",
         "BW_SINGLE_BA", "BW_SINGLE_BA_RM", "BW_SINGLE_BA_OLD", "BW_SINGLE_BA_RM_OLD", "BW_SINGLE_BA_RD",
         "BW_DOUBLE_BA", "BW_DOUBLE_BA_RM", "BW_DOUBLE_BA_OLD", "BW_DOUBLE_BA_RM_OLD", "BW_DOUBLE_BA_RD",
-        "TEST"
+        "TEST", "TEST2", "TEST3",
     };
     for (const string& b : target_benchmarks) {
         if (IMPLEMENTED_BENCHMARKS.find(b) == IMPLEMENTED_BENCHMARKS.end()) {
@@ -760,16 +760,15 @@ int main(int argc, char* argv[])
         else if (current_bench == "BW_ALL_RD") {
             cout << "=== Running BW_ALL_RD ===" << endl;
 
-            vector<void*> streamAll;
-            createSystemInterleavedStream(streamAll);
+            vector<void*> stream = createStreamRowHit(g_config.num_ch, g_config.num_slot, g_config.num_sc, g_config.num_rk, g_config.num_bg, g_config.num_bank);
 
-            shuffle(streamAll.begin(),streamAll.end(),g_gen);
+            shuffle(stream.begin(), stream.end(), g_gen);
 
             cout << "\n========================================================" << endl;
             cout << "                BW_ALL_RD Benchmark Results                " << endl;
             cout << "========================================================" << endl;
 
-            BenchResult res = measureBandwidth_old(streamAll);
+            BenchResult res = measureBandwidth_old(stream);
 
             cout << fixed << setprecision(3);
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -783,14 +782,13 @@ int main(int argc, char* argv[])
         else if (current_bench == "BW_ALL_OLD") {
             cout << "=== Running BW_ALL_OLD ===" << endl;
 
-            vector<void*> streamAll;
-            createSystemInterleavedStream(streamAll);
+            vector<void*> stream = createStreamRowHit(g_config.num_ch, g_config.num_slot, g_config.num_sc, g_config.num_rk, g_config.num_bg, g_config.num_bank);
 
             cout << "\n========================================================" << endl;
             cout << "                BW_ALL_OLD Benchmark Results                " << endl;
             cout << "========================================================" << endl;
 
-            BenchResult res = measureBandwidth_old(streamAll);
+            BenchResult res = measureBandwidth_old(stream);
 
             cout << fixed << setprecision(3);
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -808,13 +806,13 @@ int main(int argc, char* argv[])
             vector<uint64_t> patterns = pattern_pair.first;
             int row_stride = pattern_pair.second[0];
             int col_stride = pattern_pair.second[1];
-            vector<uint64_t> stream = createRowHitStream(row_stride,col_stride);
+            vector<uint64_t> stream = createBaseAddrsRowHit(row_stride,col_stride);
 
             cout << "\n========================================================" << endl;
             cout << "                BW_ALL Benchmark Results                " << endl;
             cout << "========================================================" << endl;
 
-            BenchResult res = measureBandwidth_modified(stream, patterns);
+            BenchResult res = measureBandwidth_withPattern(stream, patterns);
 
             cout << fixed << setprecision(3);
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -848,16 +846,17 @@ int main(int argc, char* argv[])
         else if (current_bench == "BW_ALL_RM") {
             cout << "=== Running BW_ALL_RM ===" << endl;
 
-            pair<vector<uint64_t>,int> pattern_pair = getPatternsRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,g_config.num_rk,g_config.num_bg,g_config.num_bank);
+            int col_stride = 1;
+            pair<vector<uint64_t>,int> pattern_pair = getPatternsRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,g_config.num_rk,g_config.num_bg,g_config.num_bank, col_stride);
             vector<uint64_t> patterns = pattern_pair.first;
             int row_stride = pattern_pair.second;
-            vector<uint64_t> stream = createRowMissStream(row_stride);
+            vector<uint64_t> stream = createBaseAddrsRowMiss(row_stride, col_stride);
 
             cout << "\n========================================================" << endl;
             cout << "              BW_ALL_RM Benchmark Results               " << endl;
             cout << "========================================================" << endl;
 
-            BenchResult res = measureBandwidth_modified(stream, patterns);
+            BenchResult res = measureBandwidth_withPattern(stream, patterns);
 
             cout << fixed << setprecision(3);
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -868,20 +867,87 @@ int main(int argc, char* argv[])
             cout << "========================================================" << endl;
         }
 
-        else if (current_bench == "TEST") {
-            cout << "=== Running TEST ===" << endl;
+        else if (current_bench == "TEST2") {
+            cout << "=== Running TEST2 ===" << endl;
 
-            int col_stride = 2;
-            pair<vector<uint64_t>,int> pattern_pair = getPatternsRowMiss_test(g_config.num_ch,g_config.num_slot,g_config.num_sc,g_config.num_rk,g_config.num_bg,g_config.num_bank,col_stride);
-            vector<uint64_t> patterns = pattern_pair.first;
-            int row_stride = pattern_pair.second;
-            vector<uint64_t> stream = createRowMissStream_test(row_stride, col_stride);
+            vector<void*> stream = createStreamRowHit(g_config.num_ch, g_config.num_slot, g_config.num_sc, g_config.num_rk, g_config.num_bg, g_config.num_bank);
+            // vector<void*> stream = createStreamRowHit(g_config.num_ch, g_config.num_slot, g_config.num_sc, 1, g_config.num_bg, g_config.num_bank);
+            int col_stride = 1;
+            // vector<void*> stream = createStreamRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,g_config.num_rk,g_config.num_bg,g_config.num_bank,col_stride);
+            // vector<void*> stream = createStreamRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,1,g_config.num_bg,g_config.num_bank,col_stride);
+
+
+            // shuffle(stream.begin(), stream.end(), g_gen);
+
+            int num_chains_per_cores = 32;
+            int chain_stride = 1;
 
             cout << "\n========================================================" << endl;
-            cout << "              TEST Benchmark Results               " << endl;
+            cout << "              TEST2 Benchmark Results               " << endl;
             cout << "========================================================" << endl;
 
-            BenchResult res = measureBandwidth_modified(stream, patterns);
+            BenchResult res = measureBandwidth_PointerChasing(stream, num_chains_per_cores, chain_stride);
+
+            cout << fixed << setprecision(3);
+            cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
+            cout << " - Usage : " << res.usage << " %" << endl;
+            cout << " - Avg Latency: " << res.latency_ns << " ns" << endl;
+            cout << " - Time          : " << setprecision(6) << res.elapsed_sec << " sec" << endl;
+            cout << " - Elements      : " << res.valid_count << endl;
+            cout << "========================================================" << endl;
+        }
+
+        else if (current_bench == "TEST3") {
+            cout << "=== Running TEST3 ===" << endl;
+
+            // vector<void*> stream = createStreamRowHit(g_config.num_ch, g_config.num_slot, g_config.num_sc, g_config.num_rk, g_config.num_bg, g_config.num_bank);
+            // vector<void*> stream = createStreamRowHit(g_config.num_ch, g_config.num_slot, g_config.num_sc, 1, g_config.num_bg, g_config.num_bank);
+            int col_stride = 1;
+            vector<void*> stream = createStreamRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,g_config.num_rk,g_config.num_bg,g_config.num_bank,col_stride);
+            // vector<void*> stream = createStreamRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,1,g_config.num_bg,g_config.num_bank,col_stride);
+
+
+            // shuffle(stream.begin(), stream.end(), g_gen);
+
+            int num_chains_per_cores = 64;
+            int chain_stride = 1;
+
+            cout << "\n========================================================" << endl;
+            cout << "              TEST3 Benchmark Results               " << endl;
+            cout << "========================================================" << endl;
+
+            BenchResult res = measureBandwidth_PointerChasing(stream, num_chains_per_cores, chain_stride);
+
+            cout << fixed << setprecision(3);
+            cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
+            cout << " - Usage : " << res.usage << " %" << endl;
+            cout << " - Avg Latency: " << res.latency_ns << " ns" << endl;
+            cout << " - Time          : " << setprecision(6) << res.elapsed_sec << " sec" << endl;
+            cout << " - Elements      : " << res.valid_count << endl;
+            cout << "========================================================" << endl;
+        }
+
+
+        else if (current_bench == "TEST4") {
+            cout << "=== Running TEST4 ===" << endl;
+
+            // vector<void*> stream = createStreamRowHit(g_config.num_ch, g_config.num_slot, g_config.num_sc, g_config.num_rk, g_config.num_bg, g_config.num_bank);
+            // vector<void*> stream = createStreamRowHit(g_config.num_ch, g_config.num_slot, g_config.num_sc, 1, g_config.num_bg, g_config.num_bank);
+            int col_stride = 1;
+            vector<void*> stream = createStreamRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,g_config.num_rk,g_config.num_bg,g_config.num_bank,col_stride);
+            // vector<void*> stream = createStreamRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,1,g_config.num_bg,g_config.num_bank,col_stride);
+
+
+            // shuffle(stream.begin(), stream.end(), g_gen);
+
+            int num_chains_per_threads = 64;
+            int chain_stride = 1;
+
+            cout << "\n========================================================" << endl;
+            cout << "              TEST4 Benchmark Results               " << endl;
+            cout << "========================================================" << endl;
+
+            BenchResult res = measureBandwidth_PointerChasing(stream, num_chains_per_threads, chain_stride);
 
             cout << fixed << setprecision(3);
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -895,8 +961,8 @@ int main(int argc, char* argv[])
         else if (current_bench == "BW_ALL_RM_OLD") {
             cout << "=== Running BW_ALL_RM_OLD ===" << endl;
 
-            vector<void*> streamPC;
-            createSystemInterleavedStream_RowMiss(streamPC);
+            int col_stride = 1;
+            vector<void*> stream = createStreamRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,g_config.num_rk,g_config.num_bg,g_config.num_bank,col_stride);
 
 
 
@@ -904,7 +970,7 @@ int main(int argc, char* argv[])
             cout << "              BW_ALL_RM_OLD Benchmark Results               " << endl;
             cout << "========================================================" << endl;
 
-            BenchResult res = measureBandwidth_old(streamPC);
+            BenchResult res = measureBandwidth_old(stream);
 
             cout << fixed << setprecision(3);
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -922,12 +988,12 @@ int main(int argc, char* argv[])
             vector<uint64_t> patterns = pattern_pair.first;
             int row_stride = pattern_pair.second[0];
             int col_stride = pattern_pair.second[1];
-            vector<uint64_t> stream = createRowHitStream(row_stride,col_stride);
+            vector<uint64_t> stream = createBaseAddrsRowHit(row_stride,col_stride);
             cout << "\n========================================================" << endl;
             cout << "           BW_ALL_WO_RK Benchmark Results             " << endl;
             cout << "========================================================" << endl;
 
-            BenchResult res = measureBandwidth_modified(stream, patterns);
+            BenchResult res = measureBandwidth_withPattern(stream, patterns);
 
             cout << fixed << setprecision(3);
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -964,13 +1030,13 @@ int main(int argc, char* argv[])
             pair<vector<uint64_t>,int> pattern_pair = getPatternsRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,1,g_config.num_bg,g_config.num_bank);
             vector<uint64_t> patterns = pattern_pair.first;
             int row_stride = pattern_pair.second;
-            vector<uint64_t> stream = createRowMissStream(row_stride);
+            vector<uint64_t> stream = createBaseAddrsRowMiss(row_stride);
 
             cout << "\n========================================================" << endl;
             cout << "           BW_ALL_WO_RK_RM Benchmark Results             " << endl;
             cout << "========================================================" << endl;
 
-            BenchResult res = measureBandwidth_modified(stream, patterns);
+            BenchResult res = measureBandwidth_withPattern(stream, patterns);
 
             cout << fixed << setprecision(3);
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -988,13 +1054,13 @@ int main(int argc, char* argv[])
             vector<uint64_t> patterns = pattern_pair.first;
             int row_stride = pattern_pair.second[0];
             int col_stride = pattern_pair.second[1];
-            vector<uint64_t> stream = createRowHitStream(row_stride,col_stride);
+            vector<uint64_t> stream = createBaseAddrsRowHit(row_stride,col_stride);
 
             cout << "\n========================================================" << endl;
             cout << "                  BW_SB Benchmark Results                  " << endl;
             cout << "========================================================" << endl;
 
-            BenchResult res = measureBandwidth_modified(stream,patterns);
+            BenchResult res = measureBandwidth_withPattern(stream,patterns);
 
             cout << fixed << setprecision(3);
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -1011,13 +1077,13 @@ int main(int argc, char* argv[])
             pair<vector<uint64_t>,int> pattern_pair = getPatternsRowMiss(1,1,1,1,1,1);
             vector<uint64_t> patterns = pattern_pair.first;
             int row_stride = pattern_pair.second;
-            vector<uint64_t> stream = createRowMissStream(row_stride);
+            vector<uint64_t> stream = createBaseAddrsRowMiss(row_stride);
 
             cout << "\n========================================================" << endl;
             cout << "                  BW_SB_RM Benchmark Results                  " << endl;
             cout << "========================================================" << endl;
 
-            BenchResult res = measureBandwidth_modified(stream,patterns);
+            BenchResult res = measureBandwidth_withPattern(stream,patterns);
 
             cout << fixed << setprecision(3);
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -1042,9 +1108,9 @@ int main(int argc, char* argv[])
             vector<uint64_t> DG_patterns = DG_pattern_pair.first;
             int DG_row_stride = DG_pattern_pair.second[0];
             int DG_col_stride = DG_pattern_pair.second[1];
-            vector<uint64_t> DG_stream = createRowHitStream(DG_row_stride,DG_col_stride);
+            vector<uint64_t> DG_stream = createBaseAddrsRowHit(DG_row_stride,DG_col_stride);
 
-            BenchResult DG_res = measureBandwidth_modified(DG_stream,DG_patterns);
+            BenchResult DG_res = measureBandwidth_withPattern(DG_stream,DG_patterns);
             cout << " - Throughput : " << DG_res.bw_gbs << " GB/s" << endl;
             cout << " - Usage : " << DG_res.usage << " %" << endl;
 
@@ -1054,9 +1120,9 @@ int main(int argc, char* argv[])
             vector<uint64_t> SG_patterns = SG_pattern_pair.first;
             int SG_row_stride = SG_pattern_pair.second[0];
             int SG_col_stride = SG_pattern_pair.second[1];
-            vector<uint64_t> SG_stream = createRowHitStream(SG_row_stride,SG_col_stride);
+            vector<uint64_t> SG_stream = createBaseAddrsRowHit(SG_row_stride,SG_col_stride);
 
-            BenchResult SG_res = measureBandwidth_modified(SG_stream,SG_patterns);
+            BenchResult SG_res = measureBandwidth_withPattern(SG_stream,SG_patterns);
             cout << " - Throughput : " << SG_res.bw_gbs << " GB/s" << endl;
             cout << " - Usage : " << SG_res.usage << " %" << endl;
 
@@ -1081,9 +1147,9 @@ int main(int argc, char* argv[])
             vector<uint64_t> DG_patterns = DG_pattern_pair.first;
             int DG_row_stride = DG_pattern_pair.second[0];
             int DG_col_stride = DG_pattern_pair.second[1];
-            vector<uint64_t> DG_stream = createRowHitStream(DG_row_stride,DG_col_stride);
+            vector<uint64_t> DG_stream = createBaseAddrsRowHit(DG_row_stride,DG_col_stride);
 
-            BenchResult DG_res = measureBandwidth_modified(DG_stream,DG_patterns);
+            BenchResult DG_res = measureBandwidth_withPattern(DG_stream,DG_patterns);
             cout << " - Throughput : " << DG_res.bw_gbs << " GB/s" << endl;
             cout << " - Usage : " << DG_res.usage << " %" << endl;
 
@@ -1093,9 +1159,9 @@ int main(int argc, char* argv[])
             vector<uint64_t> SG_patterns = SG_pattern_pair.first;
             int SG_row_stride = SG_pattern_pair.second[0];
             int SG_col_stride = SG_pattern_pair.second[1];
-            vector<uint64_t> SG_stream = createRowHitStream(SG_row_stride,SG_col_stride);
+            vector<uint64_t> SG_stream = createBaseAddrsRowHit(SG_row_stride,SG_col_stride);
 
-            BenchResult SG_res = measureBandwidth_modified(SG_stream,SG_patterns);
+            BenchResult SG_res = measureBandwidth_withPattern(SG_stream,SG_patterns);
             cout << " - Throughput : " << SG_res.bw_gbs << " GB/s" << endl;
             cout << " - Usage : " << SG_res.usage << " %" << endl;
 
@@ -1158,9 +1224,9 @@ int main(int argc, char* argv[])
                     vector<uint64_t> patterns = pattern_pair.first;
                     int row_stride = pattern_pair.second[0];
                     int col_stride = pattern_pair.second[1];
-                    vector<uint64_t> stream = createRowHitStream(row_stride,col_stride);
+                    vector<uint64_t> stream = createBaseAddrsRowHit(row_stride,col_stride);
 
-                    BenchResult res = measureBandwidth_modified(stream,patterns);
+                    BenchResult res = measureBandwidth_withPattern(stream,patterns);
                     cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
                     cout << " - Usage : " << res.usage << " %" << endl;
                     cout << "----------------------------" << endl;
@@ -1231,9 +1297,9 @@ int main(int argc, char* argv[])
                     vector<uint64_t> patterns = pattern_pair.first;
                     int row_stride = pattern_pair.second[0];
                     int col_stride = pattern_pair.second[1];
-                    vector<uint64_t> stream = createRowHitStream(row_stride,col_stride);
+                    vector<uint64_t> stream = createBaseAddrsRowHit(row_stride,col_stride);
 
-                    BenchResult res = measureBandwidth_modified(stream,patterns);
+                    BenchResult res = measureBandwidth_withPattern(stream,patterns);
                     cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
                     cout << " - Usage : " << res.usage << " %" << endl;
                     cout << "----------------------------" << endl;
@@ -1302,9 +1368,9 @@ int main(int argc, char* argv[])
                     vector<uint64_t> patterns = pattern_pair.first;
                     int row_stride = pattern_pair.second[0];
                     int col_stride = pattern_pair.second[1];
-                    vector<uint64_t> stream = createRowHitStream(row_stride,col_stride);
+                    vector<uint64_t> stream = createBaseAddrsRowHit(row_stride,col_stride);
 
-                    BenchResult res = measureBandwidth_modified(stream,patterns);
+                    BenchResult res = measureBandwidth_withPattern(stream,patterns);
                     cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
                     cout << " - Usage : " << res.usage << " %" << endl;
                     cout << "----------------------------" << endl;
@@ -1374,9 +1440,9 @@ int main(int argc, char* argv[])
                     pair<vector<uint64_t>,int> pattern_pair = getPatternsRowMissUseVectors(targets);
                     vector<uint64_t> patterns = pattern_pair.first;
                     int row_stride = pattern_pair.second;
-                    vector<uint64_t> stream = createRowMissStream(row_stride);
+                    vector<uint64_t> stream = createBaseAddrsRowMiss(row_stride);
 
-                    BenchResult res = measureBandwidth_modified(stream,patterns);
+                    BenchResult res = measureBandwidth_withPattern(stream,patterns);
                     cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
                     cout << " - Usage : " << res.usage << " %" << endl;
                     cout << "----------------------------" << endl;
@@ -1416,9 +1482,9 @@ int main(int argc, char* argv[])
             //     vector<uint64_t> patterns = pattern_pair.first;
             //     int row_stride = pattern_pair.second[0];
             //     int col_stride = pattern_pair.second[1];
-            //     vector<uint64_t> stream = createRowHitStream(row_stride,col_stride);
+            //     vector<uint64_t> stream = createBaseAddrsRowHit(row_stride,col_stride);
 
-            //     BenchResult res = measureBandwidth_modified(stream,patterns);
+            //     BenchResult res = measureBandwidth_withPattern(stream,patterns);
 
             //     cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
             //     cout << " - Usage : " << res.usage << " %" << endl;
@@ -1431,9 +1497,9 @@ int main(int argc, char* argv[])
             int row_stride = pattern_pair.second[0];
             int col_stride = pattern_pair.second[1];
 
-            vector<uint64_t> stream = createRowHitStream(row_stride,col_stride);
+            vector<uint64_t> stream = createBaseAddrsRowHit(row_stride,col_stride);
 
-            BenchResult res = measureBandwidth_modified(stream,patterns);
+            BenchResult res = measureBandwidth_withPattern(stream,patterns);
 
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
             cout << " - Usage : " << res.usage << " %" << endl;
@@ -1471,9 +1537,9 @@ int main(int argc, char* argv[])
             //     pair<vector<uint64_t>,int> pattern_pair = getPatternsRowMissUseVectors(targets);
             //     vector<uint64_t> patterns = pattern_pair.first;
             //     int row_stride = pattern_pair.second;
-            //     vector<uint64_t> stream = createRowMissStream(row_stride);
+            //     vector<uint64_t> stream = createBaseAddrsRowMiss(row_stride);
 
-            //     BenchResult res = measureBandwidth_modified(stream,patterns);
+            //     BenchResult res = measureBandwidth_withPattern(stream,patterns);
 
             //     cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
             //     cout << " - Usage : " << res.usage << " %" << endl;
@@ -1484,9 +1550,9 @@ int main(int argc, char* argv[])
             vector<uint64_t> patterns = pattern_pair.first;
             int row_stride = pattern_pair.second;
 
-            vector<uint64_t> stream = createRowMissStream(row_stride);
+            vector<uint64_t> stream = createBaseAddrsRowMiss(row_stride);
 
-            BenchResult res = measureBandwidth_modified(stream,patterns);
+            BenchResult res = measureBandwidth_withPattern(stream,patterns);
 
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
             cout << " - Usage : " << res.usage << " %" << endl;
@@ -1623,36 +1689,15 @@ int main(int argc, char* argv[])
             cout << "\tBW_DOUBLE_BA Benchmark Results" << endl;
             cout << "========================================================" << endl;
 
-            // vector<vector<int>> targets(6);
-
-            // for (int j = 0; j < 5; j++) {
-            //     targets[j].resize(counts[j],0);
-            //     for (int k = 0; k < counts[j]; k++) {
-            //         targets[j][k] = k;
-            //     }
-            // }
-
-            // for (int j = 0; j < g_config.num_bank/2; j++) {
-            //     targets[5].push_back(j);
-            // }
-
-            // pair<vector<uint64_t>,vector<int>> pattern_pair = getPatternsRowHitUseVectors(targets);
-            // vector<uint64_t> patterns = pattern_pair.first;
-            // int row_stride = pattern_pair.second[0];
-            // int col_stride = pattern_pair.second[1];
-            // vector<uint64_t> stream = createRowHitStream(row_stride,col_stride);
-
-            // BenchResult res = measureBandwidth_modified(stream,patterns);
-
 
             pair<vector<uint64_t>,vector<int>> pattern_pair = getPatternsRowHit(g_config.num_ch,g_config.num_slot,g_config.num_sc,g_config.num_rk,g_config.num_bg,g_config.num_bank/2);
             vector<uint64_t> patterns = pattern_pair.first;
             int row_stride = pattern_pair.second[0];
             int col_stride = pattern_pair.second[1];
 
-            vector<uint64_t> stream = createRowHitStream(row_stride,col_stride);
+            vector<uint64_t> stream = createBaseAddrsRowHit(row_stride,col_stride);
 
-            BenchResult res = measureBandwidth_modified(stream,patterns);
+            BenchResult res = measureBandwidth_withPattern(stream,patterns);
 
 
             cout << " - Throughput : " << res.bw_gbs << " GB/s" << endl;
@@ -1672,34 +1717,13 @@ int main(int argc, char* argv[])
             cout << "\tBW_DOUBLE_BA_RM Benchmark Results" << endl;
             cout << "========================================================" << endl;
 
-            // vector<vector<int>> targets(6);
-
-            // for (int j = 0; j < 5; j++) {
-            //     targets[j].resize(counts[j],0);
-            //     for (int k = 0; k < counts[j]; k++) {
-            //         targets[j][k] = k;
-            //     }
-            // }
-
-            // for (int j = 0; j < g_config.num_bank/2; j++) {
-            //     targets[5].push_back(j);
-            // }
-
-            // pair<vector<uint64_t>,int> pattern_pair = getPatternsRowMissUseVectors(targets);
-            // vector<uint64_t> patterns = pattern_pair.first;
-            // int row_stride = pattern_pair.second;
-            // vector<uint64_t> stream = createRowMissStream(row_stride);
-
-            // BenchResult res = measureBandwidth_modified(stream,patterns);
-
-
             pair<vector<uint64_t>,int> pattern_pair = getPatternsRowMiss(g_config.num_ch,g_config.num_slot,g_config.num_sc,g_config.num_rk,g_config.num_bg,g_config.num_bank/2);
             vector<uint64_t> patterns = pattern_pair.first;
             int row_stride = pattern_pair.second;
 
-            vector<uint64_t> stream = createRowMissStream(row_stride);
+            vector<uint64_t> stream = createBaseAddrsRowMiss(row_stride);
 
-            BenchResult res = measureBandwidth_modified(stream,patterns);
+            BenchResult res = measureBandwidth_withPattern(stream,patterns);
 
 
 

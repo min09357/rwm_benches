@@ -2,26 +2,33 @@
 
 #include "types.h"
 
-// Simple stream creators
-vector<uint64_t> createRowHitStream(int row_stride, int col_stride);
-vector<uint64_t> createRowMissStream(int row_stride);
+
+
+vector<void*> createStreamRowHit(int nch, int nslot, int nsc, int nrk, int nbg, int nba);
+vector<void*> createStreamRowMiss(int nch, int nslot, int nsc, int nrk, int nbg, int nba, int col_stride = 1);
+
+
 
 // Vector-based stream creators
 vector<void*> createRowHitStreamUseVectors(const vector<vector<int>>& targets);
-vector<void*> createRowMissStreamUseVectors(const vector<vector<int>>& targets);
+vector<void*> createRowMissStreamUseVectors(const vector<vector<int>>& targets, int col_stride = 1);
 
-// Pattern generators
-vector<uint64_t> getPatternsAll();
-vector<uint64_t> getPatternsWithoutRank();
+
+
+// Use Patterns
 pair<vector<uint64_t>,vector<int>> getPatternsRowHit(int nch, int nslot, int nsc, int nrk, int nbg, int nba);
-pair<vector<uint64_t>,int> getPatternsRowMiss(int nch, int nslot, int nsc, int nrk, int nbg, int nba);
+pair<vector<uint64_t>,int> getPatternsRowMiss(int nch, int nslot, int nsc, int nrk, int nbg, int nba, int col_stride = 1);
 pair<vector<uint64_t>,vector<int>> getPatternsRowHitUseVectors(vector<vector<int>> targets);
 pair<vector<uint64_t>,int> getPatternsRowMissUseVectors(vector<vector<int>> targets);
-
-// System interleaved stream creators
-void createSystemInterleavedStream(vector<void*>& outStream);
-void createSystemInterleavedStream_RowMiss(vector<void*>& outStream);
+vector<uint64_t> createBaseAddrsRowHit(int row_stride, int col_stride);
+vector<uint64_t> createBaseAddrsRowMiss(int row_stride, int col_stride = 1);
 
 
-pair<vector<uint64_t>,int> getPatternsRowMiss_test(int nch, int nslot, int nsc, int nrk, int nbg, int nba, int col_stride = 1);
-vector<uint64_t> createRowMissStream_test(int row_stride, int col_stride);
+
+
+
+
+
+
+
+

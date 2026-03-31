@@ -35,7 +35,7 @@ RANK_OP=""
 # CHUNK_SIZE=2
 # DEBUG="-d"
 
-CORE_TEST="-a"
+# CORE_TEST="-a"
 
 VERBOSE_OUTPUT="-v"
 
@@ -111,6 +111,7 @@ else
 fi
 
 # 4. 컴파일
+make clean
 make benches -j$(nproc)
 
 # 5. 실행 명령어 구성 및 출력
