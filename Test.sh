@@ -35,7 +35,7 @@ RANK_OP=""
 # CHUNK_SIZE=2
 # DEBUG="-d"
 
-# CORE_TEST="-a"
+CORE_TEST="-a"
 
 VERBOSE_OUTPUT="-v"
 
@@ -56,7 +56,7 @@ if [ "$NODE_ID" -eq 0 ]; then
 
 
 
-    POOL_SIZE=24
+    POOL_SIZE=20
 
     SCH_MASK="0x82600"
 

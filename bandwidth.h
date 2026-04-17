@@ -9,3 +9,6 @@ BenchResult measureBandwidth_wo_rk_seq(const vector<void*>& hugePagePtrs);
 
 
 BenchResult measureBandwidth_PointerChasing(const vector<void*>& stream, int num_chains_per_cores, int chain_stride = 1);
+
+
+BenchResult measureBandwidth_withPattern_perCores(int nch, int nslot, int nsc, int nrk, int nbg, int nba, bool is_hit);

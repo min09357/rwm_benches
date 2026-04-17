@@ -20,8 +20,10 @@ pair<vector<uint64_t>,vector<int>> getPatternsRowHit(int nch, int nslot, int nsc
 pair<vector<uint64_t>,int> getPatternsRowMiss(int nch, int nslot, int nsc, int nrk, int nbg, int nba, int col_stride = 1);
 pair<vector<uint64_t>,vector<int>> getPatternsRowHitUseVectors(vector<vector<int>> targets);
 pair<vector<uint64_t>,int> getPatternsRowMissUseVectors(vector<vector<int>> targets);
-vector<uint64_t> createBaseAddrsRowHit(int row_stride, int col_stride);
-vector<uint64_t> createBaseAddrsRowMiss(int row_stride, int col_stride = 1);
+
+
+vector<uint64_t> createBaseAddrsRowHit(int row_stride, int col_stride, int num_stream = 1);
+vector<uint64_t> createBaseAddrsRowMiss(int row_stride, int col_stride = 1, int num_stream = 1);
 
 
 
